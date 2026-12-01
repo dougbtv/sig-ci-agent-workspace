@@ -1,0 +1,16 @@
+edition = 2
+
+# The playbook is command-only. Repository access is supplied as a read-only path through
+# SIG_CI_REPOS_DIR; credentials, models, and agent harnesses remain operator concerns.
+[workspace]
+inject = ["repositories.tsv", "scripts"]
+
+[agent]
+backend = "command"
+agent_cmd = "./scripts/noop-agent.sh"
+goal = "Inventory attached SIG CI repositories and validate a deterministic report."
+
+[workflow]
+type = "playbook"
+file = "workflow.star"
+env = ["SIG_CI_REPOS_DIR?"]

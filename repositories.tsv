@@ -1,0 +1,4 @@
+# name<TAB>url
+vllm	https://github.com/vllm-project/vllm
+ci-infra	https://github.com/vllm-project/ci-infra
+vllm-omni	https://github.com/vllm-project/vllm-omni

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+inventory=${INVENTORY_FILE:-"$root/repositories.tsv"}
+repos_dir=${REPOS_DIR:-"$root/repos"}
+
+exec python3 "$root/scripts/repo_inventory.py" --inventory "$inventory" --repos-dir "$repos_dir" --format table

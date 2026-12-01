@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+inventory=${INVENTORY_FILE:-"$root/repositories.tsv"}
+repos_dir=${REPOS_DIR:-"$root/repos"}
+
+test -r "$inventory" || { echo "inventory is not readable: $inventory" >&2; exit 1; }
+mkdir -p "$repos_dir"
+
+tab=$(printf '\t')
+while IFS="$tab" read -r name url extra; do
+    case "$name" in ''|'#'*) continue ;; esac
+    test -n "${url:-}" && test -z "${extra:-}" || {
+        echo "invalid inventory row for ${name:-<empty>}" >&2
+        exit 1
+    }
+
+    checkout="$repos_dir/$name"
+    if test ! -e "$checkout"; then
+        printf '%-16s %s\n' "$name" "clone"
+        git clone --origin origin -- "$url" "$checkout"
+        continue
+    fi
+
+    if ! git -C "$checkout" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "$name: $checkout exists but is not a Git checkout" >&2
+        exit 1
+    fi
+
+    actual_url=$(git -C "$checkout" remote get-url origin 2>/dev/null || true)
+    if test "$actual_url" != "$url"; then
+        echo "$name: origin URL mismatch: expected $url, found ${actual_url:-<none>}" >&2
+        exit 1
+    fi
+
+    printf '%-16s %s\n' "$name" "fetch"
+    git -C "$checkout" fetch --prune origin
+
+    if ! git -C "$checkout" symbolic-ref -q HEAD >/dev/null; then
+        printf '%-16s %s\n' "$name" "leave detached checkout unchanged"
+        continue
+    fi
+    if test -n "$(git -C "$checkout" status --porcelain)"; then
+        printf '%-16s %s\n' "$name" "leave dirty checkout unchanged"
+        continue
+    fi
+    upstream=$(git -C "$checkout" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)
+    if test -z "$upstream"; then
+        printf '%-16s %s\n' "$name" "leave branch without upstream unchanged"
+        continue
+    fi
+    if git -C "$checkout" merge-base --is-ancestor HEAD "$upstream"; then
+        git -C "$checkout" merge --ff-only "$upstream" >/dev/null
+        printf '%-16s %s\n' "$name" "fast-forwarded or current"
+    else
+        printf '%-16s %s\n' "$name" "leave diverged branch unchanged"
+    fi
+done < "$inventory"

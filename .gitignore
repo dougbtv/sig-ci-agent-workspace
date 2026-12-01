@@ -1,0 +1,7 @@
+/repos/
+/workspace/
+/state/
+/REPORT.md
+/.pytest_cache/
+__pycache__/
+*.pyc
