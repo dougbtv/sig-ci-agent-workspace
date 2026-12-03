@@ -1,16 +1,18 @@
 edition = 2
 
-# The playbook is command-only. Repository access is supplied as a read-only path through
-# SIG_CI_REPOS_DIR; credentials, models, and agent harnesses remain operator concerns.
+# Public GitHub metadata is collected by a bounded deterministic command. The
+# only agent turns receive its captured dossier; they need no checkout, token,
+# or GitHub egress.
 [workspace]
-inject = ["repositories.tsv", "scripts"]
+inject = ["repositories.tsv", "scripts", "skills"]
 
 [agent]
-backend = "command"
-agent_cmd = "./scripts/noop-agent.sh"
-goal = "Inventory attached SIG CI repositories and validate a deterministic report."
+backend = "openshell"
+harness = "claude"
+model = "claude-opus-4-6"
+sandbox_image = "ghcr.io/neuralmagic/sandbox-triage-cc@sha256:19e069b7f8724f0a2195e7caa4579416af0da9b7e52bcc932449eac4d8919fa9"
+goal = "Classify frozen public GitHub issue and pull-request dossiers without taking external action."
 
 [workflow]
 type = "playbook"
 file = "workflow.star"
-env = ["SIG_CI_REPOS_DIR?"]

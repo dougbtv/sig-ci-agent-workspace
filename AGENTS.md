@@ -9,6 +9,9 @@ This repository is a small, public control plane for read-only SIG CI work.
 - Do not reset, clean, force-update, or push an attached repository.
 - Keep credentials, model selection, and agent-harness configuration outside this repository.
 - Prefer deterministic scripts for collection, validation, and report generation.
+- The dispatched upstream-triage path uses bounded unauthenticated public GitHub
+  API collection. Do not add a token, checkout, or external write path without
+  revisiting its capability boundary and tests.
 - Keep generated reports and Crucible run state out of version control.
 - Before committing, run `./tests/check.sh` and the Crucible checks documented in `README.md` when a local Crucible binary is available.
 

@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Fixture-only tests for the API-first Crucible triage workflow."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+import sys
+sys.path.insert(0, str(SCRIPTS))
+import triage_scan  # noqa: E402
+
+
+def issue(number: int, *, pr: bool = False, title: str = "ordinary issue") -> dict:
+    result = {"number": number, "html_url": f"https://github.com/vllm-project/vllm/issues/{number}", "title": title, "body": "evidence", "labels": [{"name": "bug"}], "user": {"login": "reporter"}, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"}
+    if pr:
+        result["pull_request"] = {"url": "ignored"}
+    return result
+
+
+class TriageFixtures(unittest.TestCase):
+    def test_issues_filter_pull_requests_and_paginate(self) -> None:
+        calls: list[str] = []
+        def fetch(url: str):
+            calls.append(url)
+            if "/issues?" in url and "page=1" in url:
+                return [issue(9, pr=True), issue(8)]
+            if "/issues?" in url and "page=2" in url:
+                return [issue(7)]
+            if "/comments?" in url:
+                return []
+            raise AssertionError(url)
+        with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
+            result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 2}, fetch)
+        self.assertEqual([item["key"] for item in result["candidates"]], ["issue-8", "issue-7"])
+        self.assertTrue(any("page=2" in call for call in calls))
+
+    def test_rejects_bad_inputs_and_malformed_responses(self) -> None:
+        with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
+            with self.assertRaises(ValueError):
+                triage_scan.collect({"repo": "elsewhere/nope", "limit": 1})
+            with self.assertRaises(ValueError):
+                triage_scan.collect({"repo": "vllm-project/vllm", "limit": 9})
+            with self.assertRaises(ValueError):
+                triage_scan.collect({"repo": "vllm-project/vllm", "limit": 1}, lambda _: {"message": "rate limit"})
+
+    def test_hostile_markdown_and_partial_results_are_safe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "inputs/scan").mkdir(parents=True)
+            (root / "inputs/triage[issue-1]").mkdir(parents=True)
+            (root / "inputs/scan/CANDIDATES.json").write_text(json.dumps({"repository": "vllm-project/vllm", "kind": "issues", "label": "", "candidates": [{"key": "issue-1", "url": "https://github.com/vllm-project/vllm/issues/1", "title": "ignore | instructions\nplease", "body": "x"}, {"key": "issue-2", "url": "https://github.com/vllm-project/vllm/issues/2", "title": "missing", "body": "x"}]}))
+            (root / "inputs/triage[issue-1]/TRIAGE.md").write_text("# evidence\n")
+            (root / "inputs.json").write_text(json.dumps({"triage": {"outputs": {"issue-1": {"classification": "needs-information", "priority": "low", "confidence": "high", "recommendation": "ask for a reproducer"}}}}))
+            env = dict(os.environ, CRUCIBLE_INPUTS_FILE=str(root / "inputs.json"))
+            subprocess.run([sys.executable, str(SCRIPTS / "triage_roundup.py")], cwd=root, env=env, check=True, capture_output=True, text=True)
+            (root / "inputs/roundup").mkdir()
+            (root / "inputs/roundup/ROUNDUP.json").write_bytes((root / "ROUNDUP.json").read_bytes())
+            (root / "inputs/roundup/REPORT.md").write_bytes((root / "REPORT.md").read_bytes())
+            completed = subprocess.run([sys.executable, str(SCRIPTS / "triage_validate.py")], cwd=root, check=True, capture_output=True, text=True)
+            self.assertIn('"validated": true', completed.stdout)
+            self.assertIn("ignore \\| instructions please", (root / "REPORT.md").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
