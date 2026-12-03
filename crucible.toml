@@ -1,16 +1,38 @@
 edition = 2
 
-# The playbook is command-only. Repository access is supplied as a read-only path through
-# SIG_CI_REPOS_DIR; credentials, models, and agent harnesses remain operator concerns.
+# Public GitHub metadata is collected by a bounded deterministic command. The
+# only agent turns receive its captured dossier; they need no checkout, token,
+# or GitHub egress.
 [workspace]
-inject = ["repositories.tsv", "scripts"]
+inject = ["repositories.tsv", "scripts", "skills"]
 
 [agent]
-backend = "command"
-agent_cmd = "./scripts/noop-agent.sh"
-goal = "Inventory attached SIG CI repositories and validate a deterministic report."
+backend = "openshell"
+harness = "claude"
+model = "claude-opus-4-6"
+sandbox_image = "ghcr.io/neuralmagic/sandbox-triage-cc@sha256:19e069b7f8724f0a2195e7caa4579416af0da9b7e52bcc932449eac4d8919fa9"
+goal = "Classify frozen public GitHub issue and pull-request dossiers without taking external action."
+
+# The controller projects Doug's short-lived, no-scope public GitHub reader PAT
+# only into workflow command tasks. Isolated agents never receive the token.
+[[secret]]
+name = "github-public-reader-pat"
+kind = "opaque"
+env = "GITHUB_PUBLIC_READER_TOKEN"
+
+[[capabilities.secret]]
+name = "GITHUB_PUBLIC_READER_TOKEN"
+context = "broker"
+system = "github.com"
+scope = "broker-only short-lived personal reader token for bounded public GitHub API GET requests; no agent access, persistence, or repository writes"
+
+# No GitHub output is admitted. The scanner's only repository-data operations
+# are GET requests.
+[outputs.draft-pr]
+count = 0
+target = { open = { scope = "vllm-project/*", param = "repo" } }
 
 [workflow]
 type = "playbook"
 file = "workflow.star"
-env = ["SIG_CI_REPOS_DIR?"]
+env = ["GITHUB_PUBLIC_READER_TOKEN"]
