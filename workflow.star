@@ -3,7 +3,7 @@ params = {
     "kind": {"type": "string", "default": "issues", "choices": ["issues", "pull_requests"], "doc": "Public artifact kind to collect"},
     "limit": {"type": "int", "default": 4, "min": 1, "max": 8, "doc": "Maximum number of items, bounded at eight"},
     "label": {"type": "string", "default": "", "doc": "Optional issue label; ignored for pull requests"},
-    "github_app_id": {"type": "string", "required": True, "pattern": "^[0-9]+$", "doc": "Public GitHub App ID used only to mint the broker-held reader token"},
+    "github_app_id": {"type": "string", "default": "", "pattern": "^[0-9]*$", "doc": "Optional public App-ID fallback only when the managed bundle does not contain one"},
 }
 
 # Commands read launch parameters only through CRUCIBLE_INPUTS_FILE.

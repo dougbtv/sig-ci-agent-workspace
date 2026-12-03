@@ -37,6 +37,12 @@ class TriageFixtures(unittest.TestCase):
             authenticated = triage_scan.github_headers()
         self.assertEqual(authenticated["Authorization"], "Bearer not-a-real-token")
 
+    def test_github_app_bundle_is_parsed_without_output(self) -> None:
+        app_id, private_key = triage_scan.github_app_credentials('{"app_id":"123","private_key":"-----BEGIN PRIVATE KEY-----\\nfixture\\n-----END PRIVATE KEY-----"}')
+        self.assertEqual(app_id, "123")
+        self.assertTrue(private_key.startswith("-----BEGIN"))
+        self.assertNotIn(private_key, repr((app_id, "redacted")))
+
     def test_github_app_token_is_repo_narrowed_and_never_persisted(self) -> None:
         calls: list[dict] = []
         def request(url: str, **kwargs):
@@ -47,7 +53,7 @@ class TriageFixtures(unittest.TestCase):
                 return {"token": "not-a-real-installation-token"}
             raise AssertionError(url)
         with patch.object(triage_scan, "github_app_jwt", return_value="not-a-real-jwt"):
-            token = triage_scan.mint_installation_token("vllm-project/vllm", "123", request=request)
+            token = triage_scan.mint_installation_token("vllm-project/vllm", "123", "-----BEGIN PRIVATE KEY-----\\nfixture", request=request)
         self.assertEqual(token, "not-a-real-installation-token")
         self.assertEqual(calls[0]["method"], "GET")
         self.assertEqual(calls[1]["method"], "POST")
@@ -57,9 +63,9 @@ class TriageFixtures(unittest.TestCase):
     def test_github_app_jwt_signs_without_exposing_key_material(self) -> None:
         completed = subprocess.CompletedProcess([], 0, stdout=b"signature")
         with patch.object(triage_scan.subprocess, "run", return_value=completed) as run:
-            jwt = triage_scan.github_app_jwt("123", "/run/private-key.pem", now=1_700_000_000)
+            jwt = triage_scan.github_app_jwt("123", "-----BEGIN PRIVATE KEY-----\\nfixture", now=1_700_000_000)
         self.assertEqual(len(jwt.split(".")), 3)
-        self.assertNotIn("private-key", jwt)
+        self.assertNotIn("fixture", jwt)
         self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
 
     def test_safe_http_error_is_useful_and_redacts_request_credentials(self) -> None:

@@ -13,20 +13,20 @@ model = "claude-opus-4-6"
 sandbox_image = "ghcr.io/neuralmagic/sandbox-triage-cc@sha256:19e069b7f8724f0a2195e7caa4579416af0da9b7e52bcc932449eac4d8919fa9"
 goal = "Classify frozen public GitHub issue and pull-request dossiers without taking external action."
 
-# The controller projects the managed GitHub App PEM only into the trusted
-# deterministic command pod. The scanner mints a short-lived, repository-
-# narrowed installation reader token in memory; isolated agents never receive
-# the PEM, JWT, or installation token.
+# The controller projects the established managed GitHub App bundle only into
+# workflow command tasks. The scanner mints a short-lived, repository-narrowed
+# installation reader token in memory; isolated agents never receive the bundle,
+# PEM, JWT, or installation token.
 [[secret]]
-name = "github-app-pem"
+name = "agentops-github-app"
 kind = "opaque"
-path = "/var/run/crucible-github-app/private-key.pem"
+env = "AGENTOPS_GITHUB_APP"
 
 [[capabilities.secret]]
-name = "/var/run/crucible-github-app/private-key.pem"
+name = "AGENTOPS_GITHUB_APP"
 context = "broker"
 system = "github.com"
-scope = "broker-only GitHub App PEM for minting one short-lived, selected-repository installation reader; no agent access, persistence, or repository writes"
+scope = "broker-only GitHub App bundle for minting one short-lived, selected-repository installation reader; no agent access, persistence, or repository writes"
 
 # No GitHub output is admitted. The scanner's only repository-data operations
 # are GET requests; its required GitHub App token exchange is an auth POST.
@@ -37,3 +37,4 @@ target = { open = { scope = "vllm-project/*", param = "repo" } }
 [workflow]
 type = "playbook"
 file = "workflow.star"
+env = ["AGENTOPS_GITHUB_APP"]
