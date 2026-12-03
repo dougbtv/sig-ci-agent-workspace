@@ -73,15 +73,13 @@ class TriageFixtures(unittest.TestCase):
             calls.append(url)
             if "/issues?" in url and "page=1" in url:
                 return [issue(9, pr=True), issue(8)]
-            if "/issues?" in url and "page=2" in url:
-                return [issue(7)]
             if "/comments?" in url:
                 return []
             raise AssertionError(url)
         with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
-            result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 2}, fetch)
-        self.assertEqual([item["key"] for item in result["candidates"]], ["issue-8", "issue-7"])
-        self.assertTrue(any("page=2" in call for call in calls))
+            result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 1}, fetch)
+        self.assertEqual([item["key"] for item in result["candidates"]], ["issue-8"])
+        self.assertTrue(any("per_page=20" in call for call in calls))
 
     def test_rejects_bad_inputs_and_malformed_responses(self) -> None:
         with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
@@ -91,6 +89,17 @@ class TriageFixtures(unittest.TestCase):
                 triage_scan.collect({"repo": "vllm-project/vllm", "limit": 9})
             with self.assertRaises(ValueError):
                 triage_scan.collect({"repo": "vllm-project/vllm", "limit": 1}, lambda _: {"message": "rate limit"})
+
+    def test_validate_allows_an_empty_bounded_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "inputs/scan").mkdir(parents=True)
+            (root / "inputs/roundup").mkdir(parents=True)
+            (root / "inputs/scan/CANDIDATES.json").write_text(json.dumps({"candidates": []}))
+            (root / "inputs/roundup/ROUNDUP.json").write_text(json.dumps({"rows": [], "omitted": []}))
+            (root / "inputs/roundup/REPORT.md").write_text("# Empty report\n")
+            completed = subprocess.run([sys.executable, str(SCRIPTS / "triage_validate.py")], cwd=root, check=True, capture_output=True, text=True)
+            self.assertIn('"validated": true', completed.stdout)
 
     def test_hostile_markdown_and_partial_results_are_safe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

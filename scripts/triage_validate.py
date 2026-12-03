@@ -14,8 +14,8 @@ def main() -> None:
     roundup = json.loads(Path("inputs/roundup/ROUNDUP.json").read_text())
     report = Path("inputs/roundup/REPORT.md").read_text()
     keys = [entry.get("key") for entry in candidates if isinstance(entry, dict)]
-    if not keys or len(keys) != len(set(keys)):
-        raise ValueError("candidate keys must be non-empty and unique")
+    if len(keys) != len(candidates) or len(keys) != len(set(keys)):
+        raise ValueError("candidate keys must be present and unique")
     rows, omitted = roundup.get("rows", []), roundup.get("omitted", [])
     row_keys = [row.get("key") for row in rows if isinstance(row, dict)]
     if len(row_keys) != len(rows) or len(row_keys) != len(set(row_keys)):

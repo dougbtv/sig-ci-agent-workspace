@@ -114,17 +114,20 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
         raise ValueError("limit must be an integer from 1 through 8")
 
     base = f"https://api.github.com/repos/{repo}"
-    query = {"state": "open", "per_page": str(limit), "sort": "updated", "direction": "desc"}
+    # GitHub's issues endpoint includes pull requests. Fetch a modest bounded
+    # page so a small requested issue limit is not starved by recent PRs.
+    page_size = min(100, max(20, limit * 10))
+    query = {"state": "open", "per_page": str(page_size), "sort": "updated", "direction": "desc"}
     if kind == "issues" and label:
         query["labels"] = label
     endpoint, raw = ("issues" if kind == "issues" else "pulls"), []
-    # At most two listing requests: the issues endpoint also yields pull requests.
+    # At most two bounded listing requests: the issues endpoint also yields PRs.
     for page in (1, 2):
         query_page = dict(query, page=str(page))
         page_items = require_list(fetch(base + "/" + endpoint + "?" + urllib.parse.urlencode(query_page)), endpoint)
         raw.extend(page_items)
         selected = [item for item in raw if kind != "issues" or "pull_request" not in item]
-        if len(selected) >= limit or len(page_items) < limit:
+        if len(selected) >= limit or len(page_items) < page_size:
             break
     selected = [item for item in raw if kind != "issues" or "pull_request" not in item][:limit]
     candidates: list[dict[str, Any]] = []
