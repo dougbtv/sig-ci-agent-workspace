@@ -37,6 +37,31 @@ class TriageFixtures(unittest.TestCase):
             authenticated = triage_scan.github_headers()
         self.assertEqual(authenticated["Authorization"], "Bearer not-a-real-token")
 
+    def test_github_app_token_is_repo_narrowed_and_never_persisted(self) -> None:
+        calls: list[dict] = []
+        def request(url: str, **kwargs):
+            calls.append({"url": url, **kwargs})
+            if url.endswith("/app/installations"):
+                return [{"id": 42, "account": {"login": "vllm-project"}}]
+            if url.endswith("/app/installations/42/access_tokens"):
+                return {"token": "not-a-real-installation-token"}
+            raise AssertionError(url)
+        with patch.object(triage_scan, "github_app_jwt", return_value="not-a-real-jwt"):
+            token = triage_scan.mint_installation_token("vllm-project/vllm", "123", request=request)
+        self.assertEqual(token, "not-a-real-installation-token")
+        self.assertEqual(calls[0]["method"], "GET")
+        self.assertEqual(calls[1]["method"], "POST")
+        self.assertEqual(calls[1]["payload"], {"repositories": ["vllm"], "permissions": {"issues": "read", "pull_requests": "read", "checks": "read"}})
+        self.assertNotIn("not-a-real-installation-token", repr(calls[1]))
+
+    def test_github_app_jwt_signs_without_exposing_key_material(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout=b"signature")
+        with patch.object(triage_scan.subprocess, "run", return_value=completed) as run:
+            jwt = triage_scan.github_app_jwt("123", "/run/private-key.pem", now=1_700_000_000)
+        self.assertEqual(len(jwt.split(".")), 3)
+        self.assertNotIn("private-key", jwt)
+        self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
     def test_safe_http_error_is_useful_and_redacts_request_credentials(self) -> None:
         error = urllib.error.HTTPError(
             "https://api.github.com/repos/vllm-project/vllm/issues?state=open",

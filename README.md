@@ -38,11 +38,12 @@ with local fixture repositories, so they do not need network access.
 The dispatched `sig-ci-upstream-triage` playbook uses GitHub API evidence; it
 does **not** require repository mounts or clones. Public reads work without a
 credential when the target permits them. When GitHub requires authentication,
-the controller may give its `crucible-git` sidecar a short-lived installation
-reader token scoped to the selected allowlisted repository. Commands hold only
-the sidecar's placeholder, and isolated agents receive neither a token nor
-GitHub egress. The capability boundary remains deterministic collection and
-reporting, frozen-dossier agent judgment, and no external writes.
+the controller may project a managed GitHub App PEM as a broker-only file for
+the trusted deterministic scanner. It mints one short-lived installation token
+in memory, narrowed to the selected allowlisted repository; isolated agents
+receive neither the PEM, JWT, token, nor GitHub egress. The capability boundary
+remains deterministic collection and reporting, frozen-dossier agent judgment,
+and no external writes.
 
 ```text
 scan -> triage[item] -> roundup -> validate
@@ -56,8 +57,14 @@ out of GitHub's issues endpoint. Each advisory agent receives only that captured
 dossier and writes `TRIAGE.md`; deterministic stages then assemble and validate
 `REPORT.md`. Failed advisory items remain visible as omitted.
 
+Authenticated launches also require the public `github_app_id`. The only POST
+is GitHub's installation-token exchange; all repository-data operations are
+GET-only. The scanner never persists, prints, captures, or passes on the PEM,
+JWT, or minted token.
+
 The playbook never posts, comments, labels, closes, merges, or pushes. Its
-declared draft-PR output count is zero; the reader token remains broker-only.
+declared draft-PR output count is zero; the App PEM and minted token remain
+broker-only.
 The old repository-inventory scripts remain useful local operator tools.
 
 Compile the Starlark graph without running it:

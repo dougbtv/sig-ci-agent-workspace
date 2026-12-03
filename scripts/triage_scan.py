@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Bounded, unauthenticated public GitHub collection for one allowed repository."""
+"""Bounded GitHub App-authenticated collection for one allowed repository."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import base64
+import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.error
 import urllib.request
@@ -21,16 +24,18 @@ MAX_PAGE_BYTES = 1_000_000
 MAX_COMMENTS = 5
 MAX_REVIEWS = 5
 MAX_CHECKS = 8
+GITHUB_API = "https://api.github.com"
+GITHUB_APP_KEY_FILE = "/var/run/crucible-github-app/private-key.pem"
 
 
-def github_headers() -> dict[str, str]:
+def github_headers(token: str | None = None) -> dict[str, str]:
     """Return request headers without exposing a broker-supplied credential."""
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "sig-ci-crucible-triage",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    token = token or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
@@ -69,8 +74,8 @@ def allowed_repositories() -> set[str]:
     return result
 
 
-def github_get(url: str) -> Any:
-    request = urllib.request.Request(url, headers=github_headers(), method="GET")
+def github_get(url: str, token: str | None = None) -> Any:
+    request = urllib.request.Request(url, headers=github_headers(token), method="GET")
     try:
         with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310: fixed GitHub API base
             data = response.read(MAX_PAGE_BYTES + 1)
@@ -79,6 +84,69 @@ def github_get(url: str) -> Any:
     if len(data) > MAX_PAGE_BYTES:
         raise ValueError("GitHub response exceeded the one-megabyte bound")
     return json.loads(data)
+
+
+def _b64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def github_app_jwt(app_id: str, key_file: str = GITHUB_APP_KEY_FILE, now: int | None = None) -> str:
+    """Sign a short-lived GitHub App JWT without reading or logging PEM bytes."""
+    if not re.fullmatch(r"[0-9]+", app_id):
+        raise ValueError("github_app_id must contain only digits")
+    issued = int(time.time()) if now is None else now
+    signing_input = ".".join((
+        _b64url(json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode()),
+        _b64url(json.dumps({"iat": issued - 60, "exp": issued + 540, "iss": app_id}, separators=(",", ":")).encode()),
+    ))
+    try:
+        signed = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-sign", key_file],
+            input=signing_input.encode("ascii"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError("unable to sign GitHub App JWT") from None
+    return signing_input + "." + _b64url(signed)
+
+
+def github_api(url: str, *, token: str, method: str = "GET", payload: dict[str, Any] | None = None) -> Any:
+    """Perform one bounded GitHub auth or read request; never emit credential material."""
+    if method not in {"GET", "POST"}:
+        raise ValueError("GitHub operation must be GET or POST")
+    data = json.dumps(payload, separators=(",", ":")).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(url, data=data, headers=github_headers(token), method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310: fixed GitHub API base
+            body = response.read(MAX_PAGE_BYTES + 1)
+    except urllib.error.HTTPError as error:
+        raise safe_http_error(error, url) from None
+    if len(body) > MAX_PAGE_BYTES:
+        raise ValueError("GitHub response exceeded the one-megabyte bound")
+    return json.loads(body)
+
+
+def mint_installation_token(repo: str, app_id: str, *, key_file: str = GITHUB_APP_KEY_FILE, request: Callable[..., Any] = github_api) -> str:
+    """Mint one in-memory reader token narrowed to ``repo``; no repository write occurs."""
+    if "/" not in repo:
+        raise ValueError("repo must be owner/name")
+    owner, name = repo.split("/", 1)
+    jwt = github_app_jwt(app_id, key_file)
+    installations = request(f"{GITHUB_API}/app/installations", token=jwt, method="GET")
+    if not isinstance(installations, list):
+        raise ValueError("malformed GitHub App installations response")
+    installation_id = next((entry.get("id") for entry in installations if isinstance(entry, dict) and isinstance(entry.get("account"), dict) and entry["account"].get("login") == owner and isinstance(entry.get("id"), int)), None)
+    if installation_id is None:
+        raise ValueError(f"GitHub App is not installed for {owner}")
+    minted = request(
+        f"{GITHUB_API}/app/installations/{installation_id}/access_tokens",
+        token=jwt,
+        method="POST",
+        payload={"repositories": [name], "permissions": {"issues": "read", "pull_requests": "read", "checks": "read"}},
+    )
+    if not isinstance(minted, dict) or not isinstance(minted.get("token"), str) or not minted["token"]:
+        raise ValueError("malformed GitHub App installation token response")
+    return minted["token"]
 
 
 def require_list(value: Any, endpoint: str) -> list[dict[str, Any]]:
@@ -162,7 +230,13 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
 
 
 def main() -> None:
-    result = collect(params())
+    launch_params = params()
+    repo = launch_params.get("repo")
+    app_id = launch_params.get("github_app_id")
+    if not isinstance(repo, str) or not isinstance(app_id, str):
+        raise ValueError("repo and github_app_id are required")
+    token = mint_installation_token(repo, app_id)
+    result = collect(launch_params, fetch=lambda url: github_get(url, token))
     json_dump("CANDIDATES.json", result)
     lines = ["# SIG CI upstream triage scan", "", f"Repository: `{result['repository']}`  ", f"Kind: `{result['kind']}`; label: `{result['label'] or '(none)'}`; limit: `{result['limit']}`", "", "| key | title | labels | updated |", "| --- | --- | --- | --- |"]
     for candidate in result["candidates"]:
