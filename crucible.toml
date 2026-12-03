@@ -13,23 +13,21 @@ model = "claude-opus-4-6"
 sandbox_image = "ghcr.io/neuralmagic/sandbox-triage-cc@sha256:19e069b7f8724f0a2195e7caa4579416af0da9b7e52bcc932449eac4d8919fa9"
 goal = "Classify frozen public GitHub issue and pull-request dossiers without taking external action."
 
-# The controller projects the established managed GitHub App bundle only into
-# workflow command tasks. The scanner mints a short-lived, repository-narrowed
-# installation reader token in memory; isolated agents never receive the bundle,
-# PEM, JWT, or installation token.
+# The controller projects Doug's short-lived, no-scope public GitHub reader PAT
+# only into workflow command tasks. Isolated agents never receive the token.
 [[secret]]
-name = "agentops-github-app"
+name = "github-public-reader-pat"
 kind = "opaque"
-env = "AGENTOPS_GITHUB_APP"
+env = "GITHUB_PUBLIC_READER_TOKEN"
 
 [[capabilities.secret]]
-name = "AGENTOPS_GITHUB_APP"
+name = "GITHUB_PUBLIC_READER_TOKEN"
 context = "broker"
 system = "github.com"
-scope = "broker-only GitHub App bundle for minting one short-lived, selected-repository installation reader; no agent access, persistence, or repository writes"
+scope = "broker-only short-lived personal reader token for bounded public GitHub API GET requests; no agent access, persistence, or repository writes"
 
 # No GitHub output is admitted. The scanner's only repository-data operations
-# are GET requests; its required GitHub App token exchange is an auth POST.
+# are GET requests.
 [outputs.draft-pr]
 count = 0
 target = { open = { scope = "vllm-project/*", param = "repo" } }
@@ -37,4 +35,4 @@ target = { open = { scope = "vllm-project/*", param = "repo" } }
 [workflow]
 type = "playbook"
 file = "workflow.star"
-env = ["AGENTOPS_GITHUB_APP"]
+env = ["GITHUB_PUBLIC_READER_TOKEN"]
