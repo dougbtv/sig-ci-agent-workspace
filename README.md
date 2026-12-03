@@ -35,10 +35,14 @@ with local fixture repositories, so they do not need network access.
 
 ## Read-only Crucible upstream triage
 
-The dispatched `sig-ci-upstream-triage` playbook uses public GitHub API evidence;
-it does **not** require repository mounts or clones. It keeps a small capability
-boundary: deterministic collection and reporting, isolated agent judgment over a
-frozen dossier, no credentials, and no external writes.
+The dispatched `sig-ci-upstream-triage` playbook uses GitHub API evidence; it
+does **not** require repository mounts or clones. Public reads work without a
+credential when the target permits them. When GitHub requires authentication,
+the controller may give its `crucible-git` sidecar a short-lived installation
+reader token scoped to the selected allowlisted repository. Commands hold only
+the sidecar's placeholder, and isolated agents receive neither a token nor
+GitHub egress. The capability boundary remains deterministic collection and
+reporting, frozen-dossier agent judgment, and no external writes.
 
 ```text
 scan -> triage[item] -> roundup -> validate
@@ -52,8 +56,9 @@ out of GitHub's issues endpoint. Each advisory agent receives only that captured
 dossier and writes `TRIAGE.md`; deterministic stages then assemble and validate
 `REPORT.md`. Failed advisory items remain visible as omitted.
 
-The playbook never posts, comments, labels, closes, merges, pushes, or asks for
-a token. The old repository-inventory scripts remain useful local operator tools.
+The playbook never posts, comments, labels, closes, merges, or pushes. Its
+declared draft-PR output count is zero; the reader token remains broker-only.
+The old repository-inventory scripts remain useful local operator tools.
 
 Compile the Starlark graph without running it:
 

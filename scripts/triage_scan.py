@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 import urllib.parse
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +21,40 @@ MAX_PAGE_BYTES = 1_000_000
 MAX_COMMENTS = 5
 MAX_REVIEWS = 5
 MAX_CHECKS = 8
+
+
+def github_headers() -> dict[str, str]:
+    """Return request headers without exposing a broker-supplied credential."""
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "sig-ci-crucible-triage",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def safe_http_error(error: urllib.error.HTTPError, url: str) -> ValueError:
+    """Preserve useful GitHub refusal metadata, never headers or token text."""
+    message = ""
+    try:
+        body = error.read(MAX_PAGE_BYTES + 1)
+        if len(body) <= MAX_PAGE_BYTES:
+            decoded = json.loads(body)
+            if isinstance(decoded, dict) and isinstance(decoded.get("message"), str):
+                message = re.sub(r"(?i)(token|authorization|bearer)\s*[:=]\s*\S+", r"\1=<redacted>", decoded["message"][:500])
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        pass
+    endpoint = urllib.parse.urlsplit(url).path
+    metadata = []
+    for name in ("x-github-request-id", "x-ratelimit-resource", "x-ratelimit-remaining", "x-ratelimit-reset"):
+        value = error.headers.get(name) if error.headers else None
+        if value:
+            metadata.append(f"{name}={value[:200]}")
+    details = "; ".join([f"GitHub HTTP {error.code}", f"endpoint={endpoint}"] + ([f"message={message}"] if message else []) + metadata)
+    return ValueError(details)
 
 
 def allowed_repositories() -> set[str]:
@@ -33,9 +70,12 @@ def allowed_repositories() -> set[str]:
 
 
 def github_get(url: str) -> Any:
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "sig-ci-crucible-triage"})
-    with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310: fixed GitHub API base
-        data = response.read(MAX_PAGE_BYTES + 1)
+    request = urllib.request.Request(url, headers=github_headers(), method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310: fixed GitHub API base
+            data = response.read(MAX_PAGE_BYTES + 1)
+    except urllib.error.HTTPError as error:
+        raise safe_http_error(error, url) from None
     if len(data) > MAX_PAGE_BYTES:
         raise ValueError("GitHub response exceeded the one-megabyte bound")
     return json.loads(data)

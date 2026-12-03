@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import json
+import io
 import os
 import subprocess
 import tempfile
+import urllib.error
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -26,6 +28,45 @@ def issue(number: int, *, pr: bool = False, title: str = "ordinary issue") -> di
 
 
 class TriageFixtures(unittest.TestCase):
+    def test_github_headers_are_anonymous_or_broker_authenticated(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            anonymous = triage_scan.github_headers()
+        self.assertNotIn("Authorization", anonymous)
+        self.assertEqual(anonymous["X-GitHub-Api-Version"], "2022-11-28")
+        with patch.dict(os.environ, {"GH_TOKEN": "not-a-real-token"}, clear=True):
+            authenticated = triage_scan.github_headers()
+        self.assertEqual(authenticated["Authorization"], "Bearer not-a-real-token")
+
+    def test_safe_http_error_is_useful_and_redacts_request_credentials(self) -> None:
+        error = urllib.error.HTTPError(
+            "https://api.github.com/repos/vllm-project/vllm/issues?state=open",
+            403,
+            "Forbidden",
+            {"x-github-request-id": "abc123", "x-ratelimit-remaining": "0"},
+            io.BytesIO(b'{"message":"API rate limit exceeded; token=not-a-real-token"}'),
+        )
+        message = str(triage_scan.safe_http_error(error, error.url))
+        error.close()
+        self.assertIn("GitHub HTTP 403", message)
+        self.assertIn("endpoint=/repos/vllm-project/vllm/issues", message)
+        self.assertIn("x-github-request-id=abc123", message)
+        # The real token is never read from an exception or request headers.
+        self.assertNotIn("Authorization", message)
+        self.assertNotIn("not-a-real-token", message)
+
+    def test_github_get_uses_get_only(self) -> None:
+        seen: list[object] = []
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, _): return b"[]"
+        def urlopen(request, timeout):
+            seen.extend([request, timeout])
+            return Response()
+        with patch.object(triage_scan.urllib.request, "urlopen", urlopen):
+            self.assertEqual(triage_scan.github_get("https://api.github.com/repos/vllm-project/vllm/issues"), [])
+        self.assertEqual(seen[0].get_method(), "GET")
+
     def test_issues_filter_pull_requests_and_paginate(self) -> None:
         calls: list[str] = []
         def fetch(url: str):

@@ -13,6 +13,26 @@ model = "claude-opus-4-6"
 sandbox_image = "ghcr.io/neuralmagic/sandbox-triage-cc@sha256:19e069b7f8724f0a2195e7caa4579416af0da9b7e52bcc932449eac4d8919fa9"
 goal = "Classify frozen public GitHub issue and pull-request dossiers without taking external action."
 
+# The controller mounts a short-lived installation token only into its
+# crucible-git sidecar. Commands get a harmless placeholder in GH_TOKEN, which
+# the sidecar substitutes at the GitHub boundary; agents never receive it.
+[[secret]]
+name = "github-reader"
+kind = "opaque"
+path = "/var/run/crucible-git/token"
+
+[[capabilities.secret]]
+name = "/var/run/crucible-git/token"
+context = "broker"
+system = "github.com"
+scope = "read only the selected params.repo through crucible-git; no writes and no token exposure"
+
+# This gives crucible-git a repository allowlist for authenticated reads while
+# explicitly admitting no draft pull-request output.
+[outputs.draft-pr]
+count = 0
+target = { open = { scope = "vllm-project/*", param = "repo" } }
+
 [workflow]
 type = "playbook"
 file = "workflow.star"
