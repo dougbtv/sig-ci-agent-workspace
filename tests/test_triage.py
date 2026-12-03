@@ -18,6 +18,7 @@ SCRIPTS = ROOT / "scripts"
 import sys
 sys.path.insert(0, str(SCRIPTS))
 import triage_scan  # noqa: E402
+import triage_roundup  # noqa: E402
 
 
 def issue(number: int, *, pr: bool = False, title: str = "ordinary issue") -> dict:
@@ -100,6 +101,10 @@ class TriageFixtures(unittest.TestCase):
             (root / "inputs/roundup/REPORT.md").write_text("# Empty report\n")
             completed = subprocess.run([sys.executable, str(SCRIPTS / "triage_validate.py")], cwd=root, check=True, capture_output=True, text=True)
             self.assertIn('"validated": true', completed.stdout)
+
+    def test_roundup_accepts_nested_controller_output_envelopes(self) -> None:
+        actual = triage_roundup.mapped_outputs({"result": {"outputs": {"issue-1": {"result": {"classification": "needs-information", "priority": "low", "confidence": "high", "recommendation": "ask for a reproducer"}}}}})
+        self.assertEqual(actual["issue-1"]["classification"], "needs-information")
 
     def test_hostile_markdown_and_partial_results_are_safe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

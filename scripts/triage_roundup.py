@@ -11,13 +11,20 @@ from triage_common import inputs, json_dump, markdown_cell
 
 
 def mapped_outputs(value: object) -> dict[str, dict[str, Any]]:
-    if not isinstance(value, dict):
-        return {}
-    value = value.get("result", value)
-    if not isinstance(value, dict):
-        return {}
-    outputs = value.get("outputs", {})
-    return {key: output for key, output in outputs.items() if isinstance(key, str) and isinstance(output, dict)} if isinstance(outputs, dict) else {}
+    """Find mapped task outputs across controller envelope variants."""
+    found: dict[str, dict[str, Any]] = {}
+
+    def visit(node: object, key: str | None = None) -> None:
+        if not isinstance(node, dict):
+            return
+        if key and all(isinstance(node.get(field), str) for field in ("classification", "priority", "confidence", "recommendation")):
+            found[key] = node
+        for child_key, child in node.items():
+            mapped_key = child_key if isinstance(child_key, str) and (child_key.startswith("issue-") or child_key.startswith("pr-")) else key
+            visit(child, mapped_key)
+
+    visit(value)
+    return found
 
 
 def main() -> None:
