@@ -45,19 +45,38 @@ boundary remains deterministic collection and reporting, frozen-dossier agent
 judgment, and no external writes.
 
 ```text
-scan -> triage[item] -> roundup -> validate
+scan -> triage[item] -> roundup -> rank -> validate
 ```
 
 Launch parameters are one allowlisted repository (`owner/name` from
-`repositories.tsv`), `kind` (`issues` or `pull_requests`), `limit` (1–8), and
-optional issue `label`. `scan` validates them from `CRUCIBLE_INPUTS_FILE`, caps
-requests and response sizes, writes `CANDIDATES.json`/`SCAN.md`, and filters PRs
-out of GitHub's issues endpoint. Each advisory agent receives only that captured
-dossier and writes `TRIAGE.md`; deterministic stages then assemble and validate
-`REPORT.md`. Failed advisory items remain visible as omitted.
+`repositories.tsv`), `kind` (`issues` or `pull_requests`), `limit` (1–8),
+optional issue `label`, and `ranking` (module selection; see below). `scan`
+validates them from `CRUCIBLE_INPUTS_FILE`, caps requests and response sizes,
+writes `CANDIDATES.json`/`SCAN.md`, filters PRs out of GitHub's issues endpoint,
+and freezes bounded contributor standings into the dossier. Each advisory
+agent receives only that captured dossier and writes `TRIAGE.md`;
+deterministic stages then assemble, rank, and validate `REPORT.md`. Failed
+advisory items remain visible as omitted.
 
 All GitHub operations are GET-only. The scanner never persists, prints,
 captures, or passes the token to an agent.
+
+## Modular ranking
+
+`rank` is a deterministic stage over the frozen scan dossier: small,
+independent ranking modules that each return a per-item score and an evidence
+citation. The `ranking` launch parameter selects and weights them as
+comma-separated `module=weight` pairs (the weight is optional and must be
+positive); an empty string disables ranking. Adding, tuning, or removing a
+module per launch is configuration only — no graph change. Module identity,
+version, and weight, and every per-item score and evidence citation, are
+recorded in `RANKING.json` and the final `REPORT.md`, so a ranked result is
+explainable and reproducible.
+
+The first module, `rank-by-maintainer` (v1), ranks items by the author's
+commit count among the top hundred contributors the scanner froze into the
+dossier (`GET /repos/{owner}/{repo}/contributors`). Agents never fetch ranking
+evidence; only the scanner collects it.
 
 The playbook never posts, comments, labels, closes, merges, or pushes. Its
 declared draft-PR output count is zero; the reader token remains broker-only.
@@ -80,7 +99,8 @@ sh -n bin/bootstrap bin/status tests/check.sh
 python3 -m py_compile scripts/repo_inventory.py \
   scripts/inventory-report.py scripts/validate-report.py \
   scripts/triage_common.py scripts/triage_scan.py \
-  scripts/triage_roundup.py scripts/triage_validate.py
+  scripts/triage_roundup.py scripts/triage_rank.py \
+  scripts/triage_validate.py
 ```
 
 `tests/check.sh` builds disposable local Git remotes and verifies initial clone, idempotent

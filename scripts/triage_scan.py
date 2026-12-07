@@ -21,6 +21,7 @@ MAX_PAGE_BYTES = 1_000_000
 MAX_COMMENTS = 5
 MAX_REVIEWS = 5
 MAX_CHECKS = 8
+MAX_CONTRIBUTORS = 100
 GITHUB_API = "https://api.github.com"
 
 
@@ -74,6 +75,9 @@ def github_get(url: str, token: str | None = None) -> Any:
     request = urllib.request.Request(url, headers=github_headers(token), method="GET")
     try:
         with urllib.request.urlopen(request, timeout=20) as response:  # nosec B310: fixed GitHub API base
+            if getattr(response, "status", 200) == 204:
+                # GitHub answers 204 with no body where a list would be empty.
+                return None
             data = response.read(MAX_PAGE_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise safe_http_error(error, url) from None
@@ -102,6 +106,26 @@ def item_key(kind: str, number: int) -> str:
     return ("issue-" if kind == "issues" else "pr-") + str(number)
 
 
+def collect_contributors(base: str, fetch: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """Collect bounded contributor standings for the ranking layer.
+
+    One GET of the public contributors endpoint, capped at the top hundred
+    authors by commit count. The standings are frozen into the scan dossier so
+    ranking modules never fetch evidence themselves.
+    """
+    raw = fetch(f"{base}/contributors?per_page={MAX_CONTRIBUTORS}")
+    entries = [] if raw is None else require_list(raw, "contributors")
+    standings: list[dict[str, Any]] = []
+    for entry in entries:
+        login = entry.get("login") if isinstance(entry, dict) else None
+        contributions = entry.get("contributions") if isinstance(entry, dict) else None
+        if not isinstance(login, str) or not login or isinstance(contributions, bool) or not isinstance(contributions, int) or contributions < 0:
+            raise ValueError("malformed GitHub response from contributors")
+        standings.append({"login": login, "contributions": contributions})
+    standings.sort(key=lambda standing: (-standing["contributions"], standing["login"]))
+    return standings[:MAX_CONTRIBUTORS]
+
+
 def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict[str, Any]:
     repo, kind, label, limit = p.get("repo"), p.get("kind", "issues"), p.get("label", ""), p.get("limit", 4)
     if not isinstance(repo, str) or repo not in allowed_repositories():
@@ -114,6 +138,7 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
         raise ValueError("limit must be an integer from 1 through 8")
 
     base = f"https://api.github.com/repos/{repo}"
+    contributors = collect_contributors(base, fetch)
     # GitHub's issues endpoint includes pull requests. Fetch a modest bounded
     # page so a small requested issue limit is not starved by recent PRs.
     page_size = min(100, max(20, limit * 10))
@@ -162,7 +187,7 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
     keys = [entry["key"] for entry in candidates]
     if len(keys) != len(set(keys)):
         raise ValueError("duplicate candidate keys")
-    return {"repository": repo, "kind": kind, "label": label if kind == "issues" else "", "limit": limit, "collected_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(), "candidates": candidates}
+    return {"repository": repo, "kind": kind, "label": label if kind == "issues" else "", "limit": limit, "collected_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(), "contributors": contributors, "candidates": candidates}
 
 
 def main() -> None:
