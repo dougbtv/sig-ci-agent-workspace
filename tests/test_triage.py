@@ -102,46 +102,56 @@ class TriageFixtures(unittest.TestCase):
             self.assertEqual(triage_scan.github_get("https://api.github.com/repos/vllm-project/vllm/issues"), [])
         self.assertEqual(seen[0].get_method(), "GET")
 
-    def test_issues_filter_pull_requests_and_paginate(self) -> None:
+    def test_issues_listing_uses_issue_search_and_filters_prs(self) -> None:
         calls: list[str] = []
         def fetch(url: str):
             calls.append(url)
             if "/contributors?" in url:
                 return [contributor("reporter", 40)]
-            if "/issues?" in url and "page=1" in url:
-                return [issue(9, pr=True), issue(8)]
+            if "/search/issues?" in url:
+                return {"total_count": 2, "items": [issue(9, pr=True), issue(8)]}
             if "/comments?" in url:
                 return []
             raise AssertionError(url)
         with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
             result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 1}, fetch)
         self.assertEqual([item["key"] for item in result["candidates"]], ["issue-8"])
-        self.assertTrue(any("per_page=100" in call for call in calls))
+        self.assertTrue(any("/search/issues?" in call and "is%3Aissue" in call for call in calls))
+        self.assertTrue(any("per_page=20" in call for call in calls))
         self.assertTrue(any("/contributors?per_page=100" in call for call in calls))
         self.assertEqual(result["contributors"], [{"login": "reporter", "contributions": 40}])
 
-    def test_issues_survive_a_pull_request_wall_across_pages(self) -> None:
-        wall = [issue(60000 + n, pr=True) for n in range(100)]
+    def test_issue_label_reaches_the_search_query(self) -> None:
+        calls: list[str] = []
+        def fetch(url: str):
+            calls.append(url)
+            if "/contributors?" in url:
+                return []
+            if "/search/issues?" in url:
+                return {"total_count": 0, "items": []}
+            raise AssertionError(url)
+        with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
+            result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 2, "label": "bug"}, fetch)
+        self.assertEqual(result["candidates"], [])
+        self.assertTrue(any("label%3A%22bug%22" in call for call in calls))
+
+    def test_malformed_search_envelope_fails_the_scan(self) -> None:
         def fetch(url: str):
             if "/contributors?" in url:
                 return []
-            if url.endswith("&page=1"):
-                return wall
-            if url.endswith("&page=2"):
-                return [issue(7), issue(8)]
-            if "/comments?" in url:
-                return []
+            if "/search/issues?" in url:
+                return {"message": "rate limit"}
             raise AssertionError(url)
         with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
-            result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 2}, fetch)
-        self.assertEqual([item["key"] for item in result["candidates"]], ["issue-7", "issue-8"])
+            with self.assertRaises(ValueError):
+                triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 1}, fetch)
 
     def test_contributor_standings_are_sorted_capped_and_frozen(self) -> None:
         def fetch(url: str):
             if "/contributors?" in url:
                 return [contributor("low", 3), contributor("high", 900), contributor("mid", 300)] + [contributor(f"bot-{n}", 1) for n in range(120)]
-            if "/issues?" in url:
-                return [issue(8)]
+            if "/search/issues?" in url:
+                return {"total_count": 1, "items": [issue(8)]}
             if "/comments?" in url:
                 return []
             raise AssertionError(url)
@@ -156,8 +166,8 @@ class TriageFixtures(unittest.TestCase):
         def fetch(url: str):
             if "/contributors?" in url:
                 return None
-            if "/issues?" in url:
-                return [issue(8)]
+            if "/search/issues?" in url:
+                return {"total_count": 1, "items": [issue(8)]}
             if "/comments?" in url:
                 return []
             raise AssertionError(url)
@@ -169,10 +179,8 @@ class TriageFixtures(unittest.TestCase):
         def fetch(url: str):
             if "/contributors?" in url:
                 return [{"login": "ghost"}]
-            if "/issues?" in url:
-                return [issue(8)]
-            if "/comments?" in url:
-                return []
+            if "/search/issues?" in url:
+                return {"total_count": 1, "items": [issue(8)]}
             raise AssertionError(url)
         with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
             with self.assertRaises(ValueError):

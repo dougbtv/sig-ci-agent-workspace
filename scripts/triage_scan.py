@@ -92,6 +92,13 @@ def require_list(value: Any, endpoint: str) -> list[dict[str, Any]]:
     return value
 
 
+def search_items(value: Any) -> list[dict[str, Any]]:
+    """Unwrap a search response envelope, refusing anything malformed."""
+    if not isinstance(value, dict) or not isinstance(value.get("items"), list):
+        raise ValueError("malformed GitHub response from search/issues")
+    return require_list(value["items"], "search/issues")
+
+
 def text(value: Any, maximum: int = 12_000) -> str:
     return value[:maximum] if isinstance(value, str) else ""
 
@@ -139,18 +146,24 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
 
     base = f"https://api.github.com/repos/{repo}"
     contributors = collect_contributors(base, fetch)
-    # GitHub's issues endpoint includes pull requests, and bot-updated PRs can
-    # crowd the whole recently-updated window (vLLM's wall runs dozens deep).
-    # Fetch full pages so a small requested issue limit is not starved by PRs.
-    page_size = 100 if kind == "issues" else min(100, max(20, limit * 10))
-    query = {"state": "open", "per_page": str(page_size), "sort": "updated", "direction": "desc"}
-    if kind == "issues" and label:
-        query["labels"] = label
-    endpoint, raw = ("issues" if kind == "issues" else "pulls"), []
-    # At most two bounded listing requests: the issues endpoint also yields PRs.
+    page_size = min(100, max(20, limit * 10))
+    # Issues come from the search endpoint restricted to real issues: the
+    # issues endpoint interleaves pull requests, and bot-updated PRs crowd the
+    # whole recently-updated window (vLLM's wall ran dozens deep on 2026-12-07,
+    # starving small limits; full pages that punch through it exceed the
+    # one-megabyte bound). The search index lags minutes at most, and the
+    # pull-request filter below stays as defense.
+    endpoint = "issues" if kind == "issues" else "pulls"
+    if kind == "issues":
+        text_query = f"repo:{repo} is:issue state:open" + (f' label:"{label}"' if label else "")
+        listing_url, listing_query = GITHUB_API + "/search/issues", {"q": text_query, "per_page": str(page_size), "sort": "updated", "order": "desc"}
+    else:
+        listing_url, listing_query = base + "/pulls", {"state": "open", "per_page": str(page_size), "sort": "updated", "direction": "desc"}
+    raw: list[dict[str, Any]] = []
+    # At most two bounded listing requests.
     for page in (1, 2):
-        query_page = dict(query, page=str(page))
-        page_items = require_list(fetch(base + "/" + endpoint + "?" + urllib.parse.urlencode(query_page)), endpoint)
+        response = fetch(listing_url + "?" + urllib.parse.urlencode(dict(listing_query, page=str(page))))
+        page_items = search_items(response) if kind == "issues" else require_list(response, endpoint)
         raw.extend(page_items)
         selected = [item for item in raw if kind != "issues" or "pull_request" not in item]
         if len(selected) >= limit or len(page_items) < page_size:

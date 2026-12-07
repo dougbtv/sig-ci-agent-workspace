@@ -52,8 +52,10 @@ Launch parameters are one allowlisted repository (`owner/name` from
 `repositories.tsv`), `kind` (`issues` or `pull_requests`), `limit` (1–8),
 optional issue `label`, and `ranking` (module selection; see below). `scan`
 validates them from `CRUCIBLE_INPUTS_FILE`, caps requests and response sizes,
-writes `CANDIDATES.json`/`SCAN.md`, filters PRs out of GitHub's issues endpoint,
-and freezes bounded contributor standings into the dossier. Each advisory
+writes `CANDIDATES.json`/`SCAN.md`, lists issues through the search endpoint
+restricted to `is:issue` (the issues endpoint interleaves bot-updated pull
+requests that crowd the recently-updated window), and freezes bounded
+contributor standings into the dossier. Each advisory
 agent receives only that captured dossier and writes `TRIAGE.md`;
 deterministic stages then assemble, rank, and validate `REPORT.md`. Failed
 advisory items remain visible as omitted.
