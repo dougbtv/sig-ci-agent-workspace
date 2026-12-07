@@ -33,26 +33,56 @@ detached, diverged, or otherwise locally managed checkout is fetched and left in
 Both commands accept `INVENTORY_FILE` and `REPOS_DIR` overrides. The tests use those overrides
 with local fixture repositories, so they do not need network access.
 
-## Read-only Crucible smoke playbook
+## Read-only Crucible upstream triage
 
-The command-only playbook has two deterministic tasks:
+The dispatched `sig-ci-upstream-triage` playbook uses GitHub API evidence; it
+does **not** require repository mounts or clones. Public reads work without a
+credential when the target permits them. When GitHub requires authentication,
+the controller may project Doug's short-lived no-scope public-reader token as
+broker-only `GITHUB_PUBLIC_READER_TOKEN` for deterministic workflow commands.
+Isolated agents receive neither the token nor GitHub egress. The capability
+boundary remains deterministic collection and reporting, frozen-dossier agent
+judgment, and no external writes.
 
-1. `inventory` reads the declared inventory and attached Git checkouts, then writes `REPORT.md`.
-2. `validate` independently reconstructs the expected report and checks it byte-for-byte.
-
-Run it with the absolute checkout directory supplied by the environment:
-
-```sh
-SIG_CI_REPOS_DIR="$PWD/repos" \
-  crucible check --manifest crucible.toml
-
-SIG_CI_REPOS_DIR="$PWD/repos" \
-  crucible plan run --manifest crucible.toml --max-cost 1 --max-time 5m
+```text
+scan -> triage[item] -> roundup -> rank -> validate
 ```
 
-The playbook declares no model, harness, credential, egress, or remote write. Its commands use
-Git only for read operations. Missing repositories are reported as `missing`; run
-`./bin/bootstrap` when all three checkouts are wanted.
+Launch parameters are one allowlisted repository (`owner/name` from
+`repositories.tsv`), `kind` (`issues` or `pull_requests`), `limit` (1–8),
+optional issue `label`, and `ranking` (module selection; see below). `scan`
+validates them from `CRUCIBLE_INPUTS_FILE`, caps requests and response sizes,
+writes `CANDIDATES.json`/`SCAN.md`, lists issues through the search endpoint
+restricted to `is:issue` (the issues endpoint interleaves bot-updated pull
+requests that crowd the recently-updated window), and freezes bounded
+contributor standings into the dossier. Each advisory
+agent receives only that captured dossier and writes `TRIAGE.md`;
+deterministic stages then assemble, rank, and validate `REPORT.md`. Failed
+advisory items remain visible as omitted.
+
+All GitHub operations are GET-only. The scanner never persists, prints,
+captures, or passes the token to an agent.
+
+## Modular ranking
+
+`rank` is a deterministic stage over the frozen scan dossier: small,
+independent ranking modules that each return a per-item score and an evidence
+citation. The `ranking` launch parameter selects and weights them as
+comma-separated `module=weight` pairs (the weight is optional and must be
+positive); an empty string disables ranking. Adding, tuning, or removing a
+module per launch is configuration only — no graph change. Module identity,
+version, and weight, and every per-item score and evidence citation, are
+recorded in `RANKING.json` and the final `REPORT.md`, so a ranked result is
+explainable and reproducible.
+
+The first module, `rank-by-maintainer` (v1), ranks items by the author's
+commit count among the top hundred contributors the scanner froze into the
+dossier (`GET /repos/{owner}/{repo}/contributors`). Agents never fetch ranking
+evidence; only the scanner collects it.
+
+The playbook never posts, comments, labels, closes, merges, or pushes. Its
+declared draft-PR output count is zero; the reader token remains broker-only.
+The old repository-inventory scripts remain useful local operator tools.
 
 Compile the Starlark graph without running it:
 
@@ -69,7 +99,10 @@ binary or run the equivalent Cargo command from that checkout.
 ./tests/check.sh
 sh -n bin/bootstrap bin/status tests/check.sh
 python3 -m py_compile scripts/repo_inventory.py \
-  scripts/inventory-report.py scripts/validate-report.py
+  scripts/inventory-report.py scripts/validate-report.py \
+  scripts/triage_common.py scripts/triage_scan.py \
+  scripts/triage_roundup.py scripts/triage_rank.py \
+  scripts/triage_validate.py
 ```
 
 `tests/check.sh` builds disposable local Git remotes and verifies initial clone, idempotent

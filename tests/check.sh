@@ -61,6 +61,13 @@ sh -n "$root/bin/bootstrap" "$root/bin/status" "$root/scripts/noop-agent.sh" "$r
 PYTHONPYCACHEPREFIX="$tmp/pycache" python3 -m py_compile \
     "$root/scripts/repo_inventory.py" \
     "$root/scripts/inventory-report.py" \
-    "$root/scripts/validate-report.py"
+    "$root/scripts/validate-report.py" \
+    "$root/scripts/triage_common.py" \
+    "$root/scripts/triage_scan.py" \
+    "$root/scripts/triage_roundup.py" \
+    "$root/scripts/triage_rank.py" \
+    "$root/scripts/triage_validate.py"
+
+PYTHONPYCACHEPREFIX="$tmp/pycache" python3 "$root/tests/test_triage.py"
 
 echo "all checks passed"
