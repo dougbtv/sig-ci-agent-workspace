@@ -139,9 +139,10 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
 
     base = f"https://api.github.com/repos/{repo}"
     contributors = collect_contributors(base, fetch)
-    # GitHub's issues endpoint includes pull requests. Fetch a modest bounded
-    # page so a small requested issue limit is not starved by recent PRs.
-    page_size = min(100, max(20, limit * 10))
+    # GitHub's issues endpoint includes pull requests, and bot-updated PRs can
+    # crowd the whole recently-updated window (vLLM's wall runs dozens deep).
+    # Fetch full pages so a small requested issue limit is not starved by PRs.
+    page_size = 100 if kind == "issues" else min(100, max(20, limit * 10))
     query = {"state": "open", "per_page": str(page_size), "sort": "updated", "direction": "desc"}
     if kind == "issues" and label:
         query["labels"] = label

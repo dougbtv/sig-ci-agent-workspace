@@ -116,9 +116,25 @@ class TriageFixtures(unittest.TestCase):
         with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
             result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 1}, fetch)
         self.assertEqual([item["key"] for item in result["candidates"]], ["issue-8"])
-        self.assertTrue(any("per_page=20" in call for call in calls))
+        self.assertTrue(any("per_page=100" in call for call in calls))
         self.assertTrue(any("/contributors?per_page=100" in call for call in calls))
         self.assertEqual(result["contributors"], [{"login": "reporter", "contributions": 40}])
+
+    def test_issues_survive_a_pull_request_wall_across_pages(self) -> None:
+        wall = [issue(60000 + n, pr=True) for n in range(100)]
+        def fetch(url: str):
+            if "/contributors?" in url:
+                return []
+            if url.endswith("&page=1"):
+                return wall
+            if url.endswith("&page=2"):
+                return [issue(7), issue(8)]
+            if "/comments?" in url:
+                return []
+            raise AssertionError(url)
+        with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
+            result = triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 2}, fetch)
+        self.assertEqual([item["key"] for item in result["candidates"]], ["issue-7", "issue-8"])
 
     def test_contributor_standings_are_sorted_capped_and_frozen(self) -> None:
         def fetch(url: str):
