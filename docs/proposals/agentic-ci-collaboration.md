@@ -3,18 +3,26 @@
 - **Status:** Draft — open for review
 - **Author:** Doug Smith ([@dougbtv](https://github.com/dougbtv))
 
-## Summary
+## Proposal
 
 The vLLM CI SIG has asked for agentic help with three things: reviewing pull
 requests, ranking the issue/PR backlog so the community fixes the right
-things first, and correlating CI failures with community reports. This
-proposal describes a way for us to develop and use agent workflows for these
-together, and shares a working first step: a read-only upstream triage
-playbook with modular, pluggable ranking.
+things first, and correlating CI failures with community reports.
 
-## What Crucible is (short)
+We propose a solution with two parts:
 
-Crucible is a way to run agent jobs. A **playbook** declares a versioned
+1. **An agent harness to use —
+   [Crucible](https://github.com/neuralmagic/crucible).**
+2. **An introductory playbook — issue triage**: the read-only
+   `sig-ci-upstream-triage` workflow in this repository.
+
+Together, these are a foundation to build other agentic processes, in this
+repository.
+
+## Crucible in brief
+
+[Crucible](https://github.com/neuralmagic/crucible) is a way to run agent
+jobs. A **playbook** declares a versioned
 workflow graph — deterministic command stages wrapped around isolated
 model-judgment stages — and a controller dispatches it to controlled compute
 with broker-managed credentials. Runs are bounded (cost, time, network
@@ -45,6 +53,15 @@ Deterministic stages assemble, rank
 ([`scripts/triage_validate.py`](../../scripts/triage_validate.py)) the report.
 The workflow performs no external writes — nothing is posted, labeled,
 closed, or merged.
+
+## Proposed home
+
+We propose moving this repository — currently
+`dougbtv/sig-ci-agent-workspace` — to
+`vllm-project/sig-ci-agent-workspace`, so this foundation lives under the
+project's governance and the SIG can build on it directly. A GitHub
+repository transfer preserves history, branches, and open pull requests,
+and existing links redirect to the new location.
 
 ## Modular ranking
 
@@ -91,19 +108,6 @@ and accelerator weighting.
    repositories, so the playbook is not starved by anonymous rate limits.
 3. **Module contributions.** Pick a ranking signal, implement the adapter,
    send a PR.
-4. **A home.** Where should this live — a repository under `vllm-project`,
-   or this repository with SIG participation?
-
-## Next steps
-
-- Demo a live ranked triage report at the 2026-12-08 CI SIG meeting.
-- Collect feedback on ranking signals and the credential path.
-- Review and iterate on this proposal here.
-
-## Open questions
-
-- Token funding for agent turns — explicitly out of scope for v1, but it
-  will come up.
-- Which repositories to allowlist beyond `vllm-project/vllm`.
-- How much machinery the reviewer-harness ask (the SIG's other request)
-  shares with the triage playbook.
+4. **A home under `vllm-project`.** Endorse transferring this repository to
+   `vllm-project/sig-ci-agent-workspace` (see "Proposed home" above) so the
+   SIG owns the foundation.
