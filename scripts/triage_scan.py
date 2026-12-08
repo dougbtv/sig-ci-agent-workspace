@@ -156,7 +156,10 @@ def collect(p: dict[str, Any], fetch: Callable[[str], Any] = github_get) -> dict
     endpoint = "issues" if kind == "issues" else "pulls"
     if kind == "issues":
         text_query = f"repo:{repo} is:issue state:open" + (f' label:"{label}"' if label else "")
-        listing_url, listing_query = GITHUB_API + "/search/issues", {"q": text_query, "per_page": str(page_size), "sort": "updated", "order": "desc"}
+        # Search results are already pure issues, so a small page suffices; a
+        # full 80-item page for limit=8 measured 961KB of 1MB allowed on
+        # 2026-12-08, too close to the response bound to launch on.
+        listing_url, listing_query = GITHUB_API + "/search/issues", {"q": text_query, "per_page": str(min(page_size, 20)), "sort": "updated", "order": "desc"}
     else:
         listing_url, listing_query = base + "/pulls", {"state": "open", "per_page": str(page_size), "sort": "updated", "direction": "desc"}
     raw: list[dict[str, Any]] = []
