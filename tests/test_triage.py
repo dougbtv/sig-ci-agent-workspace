@@ -120,6 +120,13 @@ class TriageFixtures(unittest.TestCase):
         self.assertTrue(any("per_page=20" in call for call in calls))
         self.assertTrue(any("/contributors?per_page=100" in call for call in calls))
         self.assertEqual(result["contributors"], [{"login": "reporter", "contributions": 40}])
+        # The search page stays small even at the maximum limit: search results
+        # are pure issues, and an 80-item page measured 961KB of the
+        # one-megabyte bound on 2026-12-08.
+        calls.clear()
+        with patch.object(triage_scan, "allowed_repositories", return_value={"vllm-project/vllm"}):
+            triage_scan.collect({"repo": "vllm-project/vllm", "kind": "issues", "limit": 8}, fetch)
+        self.assertTrue(all("per_page=20&" in call for call in calls if "/search/issues?" in call))
 
     def test_issue_label_reaches_the_search_query(self) -> None:
         calls: list[str] = []
