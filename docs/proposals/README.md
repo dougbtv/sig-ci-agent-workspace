@@ -18,6 +18,8 @@ The format is deliberately lightweight, following the pattern used by the
 [Kubernetes Network Plumbing WG](https://github.com/k8snetworkplumbingwg/whereabouts/tree/master/doc/proposals).
 
 The first proposal is
-[`agentic-ci-collaboration.md`](./agentic-ci-collaboration.md): a
-collaboration model for agentic CI workflows with the vLLM CI SIG, built
-around the read-only triage playbook in this repository.
+[`agentic-ci-collaboration.md`](./agentic-ci-collaboration.md): a shared
+foundation for collaboratively developing, reviewing, and running agentic
+CI workflows — the collaboration model, a common execution mechanism, and
+its governance — with the issue-triage playbook as an illustrative
+implementation.
