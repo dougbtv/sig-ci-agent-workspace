@@ -54,6 +54,17 @@ This RFC asks the SIG to consider:
 Agreement on the collaboration model is deliberately separable from
 agreement on Crucible specifically.
 
+## Portability charter
+
+The assets in this repository should cause no vendor-specific lock-in.
+Workflows are developed as engine-agnostic cores — agent skills,
+deterministic scripts, and documentation — that any contributor can run
+under the execution mechanism of their choice. Engine-specific execution
+manifests (such as Crucible playbooks) may live alongside a workflow as
+optional adapters; the first adapter maintained here is Crucible, and it
+is one option, not a requirement. A workflow that cannot run without a
+particular vendor's runtime is a bug in that workflow.
+
 ## Non-goals
 
 This proposal does not:
@@ -89,10 +100,11 @@ in exchange for the maintenance cost of a shared repository and
 conventions. We believe that trade is favorable; this RFC is the mechanism
 for deciding it together.
 
-## Proposed execution mechanism: Crucible
+## Execution: Crucible as the first adapter
 
-[Crucible](https://github.com/neuralmagic/crucible) runs agent jobs as
-**playbooks**: versioned workflow graphs of deterministic command stages
+Execution is pluggable. The first adapter maintained in this repository is
+[Crucible](https://github.com/neuralmagic/crucible), which runs agent jobs
+as **playbooks**: versioned workflow graphs of deterministic command stages
 wrapped around isolated model-judgment stages, dispatched to controlled
 compute with broker-managed credentials and explicit bounds (cost, time,
 network egress). Runs are auditable; agents reason over frozen evidence
