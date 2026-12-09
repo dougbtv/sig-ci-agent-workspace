@@ -8,6 +8,16 @@ The workspace deliberately contains no credentials, model choice, or agent-harne
 configuration. Those belong to the operator or execution environment. Nothing here pushes to
 or otherwise mutates a remote repository.
 
+## Charter
+
+- **No vendor lock-in.** Workflow assets are developed as engine-agnostic
+  cores (skills, scripts, docs) and should remain portable to any execution
+  mechanism.
+- **Execution adapters are optional.** Engine-specific manifests may live
+  alongside a workflow. Crucible is one option — the first adapter maintained
+  here — not a requirement. A workflow that cannot run without a particular
+  vendor's runtime is a bug in that workflow.
+
 ## Starter repositories
 
 `repositories.tsv` declares:
